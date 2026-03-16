@@ -33,6 +33,11 @@ spec:
               path: {{ .Values.reviews.healthCheckPath }}
               port: {{ .Values.reviews.port }}
               scheme: HTTP
+          env:
+          {{- range $key, $val := .Values.reviews.extraEnv }}
+            - name: {{ $key }}
+              value: {{ $val | quote }}
+          {{- end }}
+
       imagePullSecrets:
         - name: {{ .Values.reviews.imagePullSecrets }}
-      

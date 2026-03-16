@@ -14,3 +14,6 @@ reviews:
     host: bookinfo.dev.stthi.com
     path: "/reviews(/|$)(.*)"
     serviceType: ClusterIP
+  extraEnv:
+    ENABLE_RATINGS: "true"
+    RATINGS_SERVICE: "http://bookinfo-dev-ratings:8080"
