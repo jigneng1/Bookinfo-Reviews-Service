@@ -46,6 +46,11 @@ spec:
         - name: dependency-check-data
           mountPath: /home/jenkins/dependency-check-data
 
+    - name: sonar-scanner
+      image: sonarsource/sonar-scanner-cli:latest
+      command: ['cat']
+      tty: true
+
     - name: helm
       image: lachlanevenson/k8s-helm:v3.5.0
       command: ['cat']
@@ -137,7 +142,7 @@ spec:
                                 string(credentialsId: "${SONAR_CRED_ID}", variable: 'SONAR_TOKEN')
                             ]) {
                                 sh '''
-                                    sonar-scanner \
+                                    ./gradlew sonar-scanner \
                                       -Dsonar.projectKey=${PROJECT_KEY} \
                                       -Dsonar.projectName=${PROJECT_NAME} \
                                       -Dsonar.sources=src/main/java \
