@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Values.reviews.namespace }}
+spec:
+  type: {{ .Values.reviews.ingress.serviceType }}
+  selector:
+    app: {{ .Release.Name }}
+  ports:
+  - port: {{ .Values.reviews.port}}
