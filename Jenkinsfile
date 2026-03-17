@@ -172,10 +172,10 @@ spec:
                                         odcInstallation: "dependency-check",
                                         additionalArguments: """
                                             --scan . \
-                                            --data /home/jenkins/dependency-check-data
-                                            --format XML
-                                            --out .
-                                            --nvdApiKey ${NVD_API_KEY}
+                                            --data /home/jenkins/dependency-check-data \
+                                            --format XML \
+                                            --out . \
+                                            --nvdApiKey ${NVD_API_KEY} \
                                             --noupdate
                                         """
                                     )
