@@ -11,7 +11,7 @@ reviews:
       kubernetes.io/ingress.class: nginx
       nginx.ingress.kubernetes.io/rewrite-target: /$2
       cert-manager.io/cluster-issuer: letsencrypt-prod
-    host: bookinfo.dev.stthi.com
+    host: bookinfo-neng-dev.stthi.com
     path: "/reviews(/|$)(.*)"
     serviceType: ClusterIP
   extraEnv:
