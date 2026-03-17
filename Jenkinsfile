@@ -1,4 +1,5 @@
 def scmVars
+def dockerImage 
 
 pipeline {
     agent {
@@ -171,7 +172,7 @@ spec:
                                     dependencyCheck(
                                         odcInstallation: "dependency-check",
                                         additionalArguments: """
-                                            --scan . \
+                                            --scan ./build/libs \
                                             --data /home/jenkins/dependency-check-data \
                                             --format XML \
                                             --out . \
@@ -219,7 +220,8 @@ spec:
                     script {
                         def fullImageName = "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}:${ENV_NAME}"
 
-                        def dockerImage = docker.build(fullImageName)
+                        // 2. เอาคำว่า def ออกตรงนี้ เพื่อให้มันอ้างอิงตัวแปร Global
+                        dockerImage = docker.build(fullImageName)
                     }
                 }
 
