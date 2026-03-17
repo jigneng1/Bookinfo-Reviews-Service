@@ -17,3 +17,4 @@ reviews:
   extraEnv:
     ENABLE_RATINGS: "true"
     RATINGS_SERVICE: "http://bookinfo-dev-ratings:8080"
+    STAR_COLOR: "gold"

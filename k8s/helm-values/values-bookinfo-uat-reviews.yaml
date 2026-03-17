@@ -14,3 +14,7 @@ reviews:
     host: bookinfo.uat.stthi.com
     path: "/reviews(/|$)(.*)"
     serviceType: ClusterIP
+  extraEnv:
+    ENABLE_RATINGS: "true"
+    RATINGS_SERVICE: "http://bookinfo-uat-ratings:8080"
+    STAR_COLOR: "gold"
