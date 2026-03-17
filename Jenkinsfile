@@ -212,62 +212,62 @@ spec:
             }
         }
 
-        // stage('Build & Container Security Scan - Trivy & Push to Harbor') {
-        //     steps {
-        //         container('docker') {
-        //             script {
-        //                 def fullImageName = "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}:${ENV_NAME}"
+        stage('Build & Container Security Scan - Trivy & Push to Harbor') {
+            steps {
+                container('docker') {
+                    script {
+                        def fullImageName = "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}:${ENV_NAME}"
 
-        //                 dockerImage = docker.build(fullImageName)
-        //             }
-        //         }
+                        dockerImage = docker.build(fullImageName)
+                    }
+                }
 
-        //         container('trivy') {
-        //             script {
-        //                 def fullImageName = "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}:${ENV_NAME}"
+                container('trivy') {
+                    script {
+                        def fullImageName = "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}:${ENV_NAME}"
 
-        //                 sh """
-        //                     export DOCKER_HOST=tcp://localhost:2375
+                        sh """
+                            export DOCKER_HOST=tcp://localhost:2375
 
-        //                     trivy image \
-        //                       --severity HIGH,CRITICAL \
-        //                       --format template \
-        //                       --template "@/contrib/html.tpl" \
-        //                       --output trivy-report.html \
-        //                       --no-progress \
-        //                       --exit-code 0 \
-        //                       ${fullImageName}
+                            trivy image \
+                              --severity HIGH,CRITICAL \
+                              --format template \
+                              --template "@/contrib/html.tpl" \
+                              --output trivy-report.html \
+                              --no-progress \
+                              --exit-code 0 \
+                              ${fullImageName}
 
-        //                     trivy image \
-        //                       --severity HIGH,CRITICAL \
-        //                       --format table \
-        //                       --no-progress \
-        //                       ${fullImageName}
-        //                 """
-        //             }
-        //         }
+                            trivy image \
+                              --severity HIGH,CRITICAL \
+                              --format table \
+                              --no-progress \
+                              ${fullImageName}
+                        """
+                    }
+                }
 
-        //         container('docker') {
-        //             script {
-        //                 def fullImageName = "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}:${ENV_NAME}"
+                container('docker') {
+                    script {
+                        def fullImageName = "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}:${ENV_NAME}"
 
-        //                 docker.withRegistry(
-        //                     "https://${HARBOR_REGISTRY}",
-        //                     "${HARBOR_CRED_ID}"
-        //                 ) {
-        //                     dockerImage.push()
-        //                 }
-        //             }
-        //         }
-        //     }
+                        docker.withRegistry(
+                            "https://${HARBOR_REGISTRY}",
+                            "${HARBOR_CRED_ID}"
+                        ) {
+                            dockerImage.push()
+                        }
+                    }
+                }
+            }
 
-        //     post {
-        //         always {
-        //             archiveArtifacts artifacts: 'trivy-report.html',
-        //                              allowEmptyArchive: true
-        //         }
-        //     }
-        // }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'trivy-report.html',
+                                     allowEmptyArchive: true
+                }
+            }
+        }
 
         // stage('Deploy to GKE') {
         //     steps {
