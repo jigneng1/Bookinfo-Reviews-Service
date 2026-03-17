@@ -175,6 +175,7 @@ spec:
                                             --data /home/jenkins/dependency-check-data \
                                             --format XML \
                                             --out . \
+                                            --noupdate \
                                             --nvdApiKey ${NVD_API_KEY} \
                                         """
                                     )
@@ -218,7 +219,7 @@ spec:
                     script {
                         def fullImageName = "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}:${ENV_NAME}"
 
-                        dockerImage = docker.build(fullImageName)
+                        def dockerImage = docker.build(fullImageName)
                     }
                 }
 
@@ -234,6 +235,7 @@ spec:
                               --format template \
                               --template "@/contrib/html.tpl" \
                               --output trivy-report.html \
+                              --timeout 15m \
                               --no-progress \
                               --exit-code 0 \
                               ${fullImageName}
@@ -241,6 +243,7 @@ spec:
                             trivy image \
                               --severity HIGH,CRITICAL \
                               --format table \
+                              --timeout 15m \
                               --no-progress \
                               ${fullImageName}
                         """
