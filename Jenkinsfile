@@ -22,8 +22,7 @@ spec:
   volumes:
     - name: dependency-check-data
       persistentVolumeClaim:
-        claimName: sca-cache-pvc
-    - name: gradle-cache
+        claimName: sca-cache-pv    - name: gradle-cache
       emptyDir: {} 
   containers:
     - name: docker
@@ -165,10 +164,9 @@ spec:
                                     dependencyCheck(
                                         odcInstallation: "dependency-check",
                                         additionalArguments: """
-                                            --scan ./build/libs \
+                                            --scan . \
                                             --data /home/jenkins/dependency-check-data
                                             --format XML \
-                                            --format HTML \
                                             --out .
                                             --nvdApiKey ${NVD_API_KEY}
                                             --noupdate
