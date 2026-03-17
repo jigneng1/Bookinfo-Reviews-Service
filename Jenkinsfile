@@ -103,8 +103,6 @@ spec:
         PROJECT_KEY     = "neng-bookinfo_reviews_6c798ad6-1395-45d3-87a6-11f51f846951"
         PROJECT_NAME    = "reviews"
 
-        JAVA_HOME       = "/opt/java/openjdk"
-
         ZAP_TARGET_URL  = "http://bookinfo-${ENV_NAME}-reviews.bookinfo-${ENV_NAME}.svc.cluster.local:9080/reviews/1"
     }
 
