@@ -176,7 +176,6 @@ spec:
                                             --format XML \
                                             --out . \
                                             --nvdApiKey ${NVD_API_KEY} \
-                                            --noupdate
                                         """
                                     )
 
