@@ -38,7 +38,7 @@ spec:
       securityContext:
         privileged: true
 
-    - name: java-node
+    - name: java
       image: gradle:6.0.1-jdk11
       command: ['cat']
       tty: true
@@ -124,7 +124,7 @@ spec:
 
         stage('Build - Gradle') {
             steps {
-                container('java-node') {
+                container('java') {
                     sh '''
                         gradle clean build
                     '''
@@ -137,7 +137,7 @@ spec:
 
                 stage('SAST - SonarQube') {
                     steps {
-                        container('java-node') {
+                        container('java') {
                             withCredentials([
                                 string(credentialsId: "${SONAR_CRED_ID}", variable: 'SONAR_TOKEN')
                             ]) {
@@ -165,7 +165,7 @@ spec:
 
                 stage('SCA - Dependency Check') {
                     steps {
-                        container('java-node') {
+                        container('java') {
                             withCredentials([
                                 string(credentialsId: 'nvd-api-key', variable: 'NVD_API_KEY')
                             ]) {
@@ -214,118 +214,118 @@ spec:
             }
         }
 
-        stage('Build & Container Security Scan - Trivy & Push to Harbor') {
-            steps {
-                container('docker') {
-                    script {
-                        def fullImageName = "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}:${ENV_NAME}"
+        // stage('Build & Container Security Scan - Trivy & Push to Harbor') {
+        //     steps {
+        //         container('docker') {
+        //             script {
+        //                 def fullImageName = "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}:${ENV_NAME}"
 
-                        dockerImage = docker.build(fullImageName)
-                    }
-                }
+        //                 dockerImage = docker.build(fullImageName)
+        //             }
+        //         }
 
-                container('trivy') {
-                    script {
-                        def fullImageName = "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}:${ENV_NAME}"
+        //         container('trivy') {
+        //             script {
+        //                 def fullImageName = "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}:${ENV_NAME}"
 
-                        sh """
-                            export DOCKER_HOST=tcp://localhost:2375
+        //                 sh """
+        //                     export DOCKER_HOST=tcp://localhost:2375
 
-                            trivy image \
-                              --severity HIGH,CRITICAL \
-                              --format template \
-                              --template "@/contrib/html.tpl" \
-                              --output trivy-report.html \
-                              --no-progress \
-                              --exit-code 0 \
-                              ${fullImageName}
+        //                     trivy image \
+        //                       --severity HIGH,CRITICAL \
+        //                       --format template \
+        //                       --template "@/contrib/html.tpl" \
+        //                       --output trivy-report.html \
+        //                       --no-progress \
+        //                       --exit-code 0 \
+        //                       ${fullImageName}
 
-                            trivy image \
-                              --severity HIGH,CRITICAL \
-                              --format table \
-                              --no-progress \
-                              ${fullImageName}
-                        """
-                    }
-                }
+        //                     trivy image \
+        //                       --severity HIGH,CRITICAL \
+        //                       --format table \
+        //                       --no-progress \
+        //                       ${fullImageName}
+        //                 """
+        //             }
+        //         }
 
-                container('docker') {
-                    script {
-                        def fullImageName = "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}:${ENV_NAME}"
+        //         container('docker') {
+        //             script {
+        //                 def fullImageName = "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}:${ENV_NAME}"
 
-                        docker.withRegistry(
-                            "https://${HARBOR_REGISTRY}",
-                            "${HARBOR_CRED_ID}"
-                        ) {
-                            dockerImage.push()
-                        }
-                    }
-                }
-            }
+        //                 docker.withRegistry(
+        //                     "https://${HARBOR_REGISTRY}",
+        //                     "${HARBOR_CRED_ID}"
+        //                 ) {
+        //                     dockerImage.push()
+        //                 }
+        //             }
+        //         }
+        //     }
 
-            post {
-                always {
-                    archiveArtifacts artifacts: 'trivy-report.html',
-                                     allowEmptyArchive: true
-                }
-            }
-        }
+        //     post {
+        //         always {
+        //             archiveArtifacts artifacts: 'trivy-report.html',
+        //                              allowEmptyArchive: true
+        //         }
+        //     }
+        // }
 
-        stage('Deploy to GKE') {
-            steps {
-                container('deployer') {
-                    withCredentials([
-                        file(credentialsId: "${GCP_CRED_ID}", variable: 'GCP_KEY_FILE')
-                    ]) {
-                        sh """
-                            gcloud auth activate-service-account --key-file="$GCP_KEY_FILE"
+        // stage('Deploy to GKE') {
+        //     steps {
+        //         container('deployer') {
+        //             withCredentials([
+        //                 file(credentialsId: "${GCP_CRED_ID}", variable: 'GCP_KEY_FILE')
+        //             ]) {
+        //                 sh """
+        //                     gcloud auth activate-service-account --key-file="$GCP_KEY_FILE"
 
-                            gcloud container clusters get-credentials ${GKE_CLUSTER} \
-                              --zone ${GKE_ZONE} \
-                              --project ${GCP_PROJECT_ID}
-                        """
-                    }
-                }
+        //                     gcloud container clusters get-credentials ${GKE_CLUSTER} \
+        //                       --zone ${GKE_ZONE} \
+        //                       --project ${GCP_PROJECT_ID}
+        //                 """
+        //             }
+        //         }
 
-                container('helm') {
-                    sh """
-                        export USE_GKE_GCLOUD_AUTH_PLUGIN=True
+        //         container('helm') {
+        //             sh """
+        //                 export USE_GKE_GCLOUD_AUTH_PLUGIN=True
 
-                        helm upgrade bookinfo-${ENV_NAME}-reviews ./k8s/helm \
-                          --namespace bookinfo-${ENV_NAME} \
-                          -f ./k8s/helm-values/values-bookinfo-${ENV_NAME}-reviews.yaml \
-                          --set image.repository=${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME} \
-                          --set image.tag=${ENV_NAME} \
-                          --set extraEnv.COMMIT_ID=${scmVars.GIT_COMMIT} \
-                          --wait \
-                          --atomic \
-                          --timeout 5m
-                    """
-                }
-            }
-        }
+        //                 helm upgrade bookinfo-${ENV_NAME}-reviews ./k8s/helm \
+        //                   --namespace bookinfo-${ENV_NAME} \
+        //                   -f ./k8s/helm-values/values-bookinfo-${ENV_NAME}-reviews.yaml \
+        //                   --set image.repository=${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME} \
+        //                   --set image.tag=${ENV_NAME} \
+        //                   --set extraEnv.COMMIT_ID=${scmVars.GIT_COMMIT} \
+        //                   --wait \
+        //                   --atomic \
+        //                   --timeout 5m
+        //             """
+        //         }
+        //     }
+        // }
 
-        stage('DAST - OWASP ZAP Baseline Scan') {
-            steps {
-                container('zap') {
-                    sh """
-                        zap-baseline.py \
-                          -t ${ZAP_TARGET_URL} \
-                          -r zap-report.html \
-                          -I \
-                          -d
+        // stage('DAST - OWASP ZAP Baseline Scan') {
+        //     steps {
+        //         container('zap') {
+        //             sh """
+        //                 zap-baseline.py \
+        //                   -t ${ZAP_TARGET_URL} \
+        //                   -r zap-report.html \
+        //                   -I \
+        //                   -d
 
-                        cp /zap/wrk/zap-report.html .
-                    """
-                }
-            }
-            post {
-                always {
-                    archiveArtifacts artifacts: 'zap-report.html',
-                                     allowEmptyArchive: true
-                }
-            }
-        }
+        //                 cp /zap/wrk/zap-report.html .
+        //             """
+        //         }
+        //     }
+        //     post {
+        //         always {
+        //             archiveArtifacts artifacts: 'zap-report.html',
+        //                              allowEmptyArchive: true
+        //         }
+        //     }
+        // }
     }
 
     post {
