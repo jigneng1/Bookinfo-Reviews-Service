@@ -1,0 +1,96 @@
+def scmVars
+
+pipeline {
+    agent {
+        kubernetes {
+            yaml """
+apiVersion: v1
+kind: Pod
+spec:
+  nodeSelector:
+    cloud.google.com/gke-nodepool: runner-pool
+  tolerations:
+  - key: "cloud.google.com/gke-provisioning"
+    operator: "Equal"
+    value: "spot"
+    effect: "NoSchedule"
+  - key: "cloud.google.com/gke-spot"
+    operator: "Equal"
+    value: "true"
+    effect: "NoSchedule"
+  containers:
+  - name: helm
+    image: 'dtzar/helm-kubectl:latest'
+    command: ['cat']
+    tty: true
+  - name: deployer
+    image: 'gcr.io/google.com/cloudsdktool/google-cloud-cli:stable'
+    command: ['cat']
+    tty: true
+"""
+        }
+    }
+
+    environment {
+
+        GCP_PROJECT_ID  = "avid-streamer-489803-r2"
+        GKE_CLUSTER     = "bookinfo-workshop"
+        GKE_ZONE        = "asia-east1-a"
+        GCP_CRED_ID     = "gke-sa-key-json"
+
+    }
+
+    parameters {
+        gitParameter name: 'TAG',
+                     selectedValue: 'TOP',
+                     tagFilter: 'build-*',
+                     type: 'PT_TAG'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                script {
+                    scmVars = checkout([
+                        $class: 'GitSCM',
+                        branches: [[name: "refs/tags/${params.TAG}"]],
+                        userRemoteConfigs: [[
+                            credentialsId: 'neng-bookinfo-git-deploy-key',
+                            url: 'git@gitlab.com:neng-bookinfo/reviews.git'
+                        ]]
+                    ])
+                }
+            }
+        }
+
+        stage('Deploy to GKE') {
+            steps {
+                // ขั้นตอนที่ 1: ใช้ deployer เพื่อดึง kubeconfig
+                container('deployer') {
+                    withCredentials([file(credentialsId: "${GCP_CRED_ID}", variable: 'GCP_KEY_FILE')]) {
+                        sh """
+                            gcloud auth activate-service-account --key-file='${GCP_KEY_FILE}'
+                            gcloud container clusters get-credentials ${GKE_CLUSTER} \
+                                --zone ${GKE_ZONE} \
+                                --project ${GCP_PROJECT_ID}
+                        """
+                    }
+                }
+
+                // ขั้นตอนที่ 2: ใช้ helm สั่งรันตามแบบในคลิป workshop
+                container('helm') {
+                    sh """
+                        export USE_GKE_GCLOUD_AUTH_PLUGIN=True
+                        helm upgrade bookinfo-prd-reviews ./k8s/helm \
+                            --namespace bookinfo-prd \
+                            -f ./k8s/helm-values/values-bookinfo-prd-reviews.yaml \
+                            --set reviews.tag=${params.TAG} \
+                            --set extraEnv.COMMIT_ID=${scmVars.GIT_COMMIT} \
+                            --wait \
+                            --timeout 5m
+                    """
+                }
+            }
+        }
+    }
+}

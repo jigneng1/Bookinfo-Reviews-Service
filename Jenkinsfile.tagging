@@ -1,0 +1,92 @@
+def scmVars
+
+pipeline {
+    agent {
+        kubernetes {
+            yaml """
+apiVersion: v1
+kind: Pod
+spec:
+  nodeSelector:
+    cloud.google.com/gke-nodepool: runner-pool
+  tolerations:
+  - key: "cloud.google.com/gke-provisioning"
+    operator: "Equal"
+    value: "spot"
+    effect: "NoSchedule"
+  - key: "cloud.google.com/gke-spot"
+    operator: "Equal"
+    value: "true"
+    effect: "NoSchedule"
+  containers:
+  - name: docker
+    image: docker:20.10.3-dind
+    command: ["dockerd", "--host=unix:///var/run/docker.sock", "--host=tcp://0.0.0.0:2375", "--storage-driver=overlay2"]
+    tty: true
+    securityContext:
+      privileged: true
+  - name: git
+    image: alpine/git:v2.30.0
+    command: ['cat']
+    tty: true
+"""
+        }
+    }
+
+    environment {
+
+        HARBOR_REGISTRY = "registry-neng.stthi.com"
+        HARBOR_PROJECT  = "bookinfo"
+        IMAGE_NAME      = "reviews"
+        HARBOR_CRED_ID  = "registry-bookinfo"
+
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                // เก็บค่าข้อมูล Git ไว้ในตัวแปร scmVars เพื่อเอาไปใช้ทำ COMMIT_ID
+                script {
+                        scmVars = git branch: "main",
+                        credentialsId: 'neng-bookinfo-git-deploy-key',
+                        url: 'git@gitlab.com:neng-bookinfo/reviews.git'
+                }
+            }
+        }
+
+        stage('Tagging and Push Image') {
+            steps {
+                container('docker') {
+                    script {
+                        docker.withRegistry("https://${HARBOR_REGISTRY}", "${HARBOR_CRED_ID}") {
+                            uatImage = docker.image("${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}:uat")
+                            uatImage.pull()
+                            uatImage.push("build-${BUILD_NUMBER}")
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Git Tagging'){
+            steps {
+                container('git') {
+                    script {
+                        // use deploy key as private key to push code
+                        sshagent(['neng-bookinfo-git-deploy-key']){
+                            sh """
+                              # Git tag first
+                              git tag build-${BUILD_NUMBER}
+                              # Push tag to gitlab
+                              SSH_AUTH_SOCK=${SSH_AUTH_SOCK} \
+                                GIT_SSH_COMMAND='ssh -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no' \
+                                git push --tags
+
+                            """
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
