@@ -171,7 +171,7 @@ spec:
                                     dependencyCheck(
                                         odcInstallation: "dependency-check",
                                         additionalArguments: """
-                                            --scan . \
+                                            --scan ./build/libs \
                                             --data /home/jenkins/dependency-check-data
                                             --format XML
                                             --out .
