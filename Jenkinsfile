@@ -23,9 +23,8 @@ spec:
     - name: dependency-check-data
       persistentVolumeClaim:
         claimName: sca-cache-pvc
-    - name: zap-wrk
-      emptyDir: {}
-
+    - name: gradle-cache
+      emptyDir: {} 
   containers:
     - name: docker
       image: docker:20.10.3-dind
@@ -37,6 +36,13 @@ spec:
       tty: true
       securityContext:
         privileged: true
+      resources:
+        requests:
+          cpu: "500m"
+          memory: "1Gi"
+        limits:
+          cpu: "1000m"
+          memory: "2Gi"
 
     - name: java
       image: gradle:6.0.1-jdk11
@@ -45,11 +51,15 @@ spec:
       volumeMounts:
         - name: dependency-check-data
           mountPath: /home/jenkins/dependency-check-data
-
-    - name: sonar-scanner
-      image: sonarsource/sonar-scanner-cli:latest
-      command: ['cat']
-      tty: true
+        - name: gradle-cache
+          mountPath: /home/gradle/.gradle
+      resources:
+        requests:
+          cpu: "500m"
+          memory: "1Gi"
+        limits:
+          cpu: "1000m"
+          memory: "2Gi"
 
     - name: helm
       image: lachlanevenson/k8s-helm:v3.5.0
@@ -60,32 +70,12 @@ spec:
       image: gcr.io/google.com/cloudsdktool/google-cloud-cli:469.0.0
       command: ['cat']
       tty: true
-
-    - name: trivy
-      image: aquasec/trivy:0.49.1
-      command: ['cat']
-      tty: true
-
-    - name: kics
-      image: checkmarx/kics:latest
-      command: ['cat']
-      tty: true
-
-    - name: zap
-      image: ghcr.io/zaproxy/zaproxy:stable
-      command: ['cat']
-      tty: true
-      securityContext:
-        runAsUser: 0
-      volumeMounts:
-        - name: zap-wrk
-          mountPath: /zap/wrk
 """
         }
     }
 
     environment {
-        ENV_NAME        = "${BRANCH_NAME == "main" ? "uat" : "${BRANCH_NAME}"}"
+        ENV_NAME        = "${BRANCH_NAME == 'main' ? 'uat' : BRANCH_NAME}"
         HARBOR_REGISTRY = "registry-neng.stthi.com"
         HARBOR_PROJECT  = "bookinfo"
         IMAGE_NAME      = "reviews"
@@ -123,8 +113,9 @@ spec:
         stage('Build - Gradle') {
             steps {
                 container('java') {
+                    // ใช้ Gradle Build Cache (เลิกใช้ clean) ประหยัดเวลา
                     sh '''
-                        gradle clean build
+                        gradle build --build-cache
                     '''
                 }
             }
@@ -135,19 +126,22 @@ spec:
 
                 stage('SAST - SonarQube') {
                     steps {
-                        container('sonar-scanner') {
+                        container('docker') { // รันผ่าน Docker DinD แทน
                             withCredentials([
                                 string(credentialsId: "${SONAR_CRED_ID}", variable: 'SONAR_TOKEN')
                             ]) {
                                 sh '''
-                                    sonar-scanner \
+                                    docker run --rm \
+                                      -v "$(pwd):/usr/src" \
+                                      -e SONAR_HOST_URL=${SONAR_HOST_URL} \
+                                      -e SONAR_TOKEN=${SONAR_TOKEN} \
+                                      sonarsource/sonar-scanner-cli:latest \
+                                      sonar-scanner \
                                       -Dsonar.projectKey=${PROJECT_KEY}-${BRANCH_NAME} \
                                       -Dsonar.projectName=${PROJECT_NAME}-${BRANCH_NAME} \
                                       -Dsonar.sources=src/main/java \
                                       -Dsonar.java.binaries=build/classes \
                                       -Dsonar.exclusions=**/test/** \
-                                      -Dsonar.host.url=${SONAR_HOST_URL} \
-                                      -Dsonar.token=${SONAR_TOKEN} \
                                       -Dsonar.qualitygate.wait=true \
                                       -Dsonar.qualitygate.timeout=300
                                 '''
@@ -156,7 +150,7 @@ spec:
                     }
                     post {
                         always {
-                            echo "SonarQube result: ${SONAR_HOST_URL}/dashboard?id=${PROJECT_KEY}"
+                            echo "SonarQube result: ${SONAR_HOST_URL}/dashboard?id=${PROJECT_KEY}-${BRANCH_NAME}"
                         }
                     }
                 }
@@ -173,7 +167,8 @@ spec:
                                         additionalArguments: """
                                             --scan ./build/libs \
                                             --data /home/jenkins/dependency-check-data
-                                            --format XML
+                                            --format XML \
+                                            --format HTML \
                                             --out .
                                             --nvdApiKey ${NVD_API_KEY}
                                             --noupdate
@@ -187,16 +182,25 @@ spec:
                             }
                         }
                     }
+                    post {
+                        always {
+                            // Archive ไฟล์ HTML ออกมาให้เปิดอ่านง่ายๆ บนหน้า Jenkins
+                            archiveArtifacts artifacts: 'dependency-check-report.html',
+                                             allowEmptyArchive: true
+                        }
+                    }
                 }
 
                 stage('IaC Scan - KICS') {
                     steps {
-                        container('kics') {
+                        container('docker') { // รันผ่าน Docker DinD แทน
                             sh '''
-                                kics scan \
-                                  --path ./k8s \
+                                docker run --rm \
+                                  -v "$(pwd):/path" \
+                                  checkmarx/kics:latest scan \
+                                  --path /path/k8s \
                                   --report-formats html \
-                                  --output-path . \
+                                  --output-path /path \
                                   --output-name kics-report \
                                   --ignore-on-exit results \
                                   --no-progress
@@ -220,37 +224,29 @@ spec:
                         def fullImageName = "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}:${ENV_NAME}"
 
                         dockerImage = docker.build(fullImageName)
-                    }
-                }
-
-                container('trivy') {
-                    script {
-                        def fullImageName = "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}:${ENV_NAME}"
-
+                        
+                        // รัน Trivy ผ่าน Docker (Mount socket เข้าไป)
                         sh """
-                            export DOCKER_HOST=tcp://localhost:2375
-
-                            trivy image \
+                            docker run --rm \
+                              -v /var/run/docker.sock:/var/run/docker.sock \
+                              -v "\$(pwd):/workspace" \
+                              aquasec/trivy:0.49.1 image \
                               --severity HIGH,CRITICAL \
                               --format template \
                               --template "@/contrib/html.tpl" \
-                              --output trivy-report.html \
+                              --output /workspace/trivy-report.html \
                               --no-progress \
                               --exit-code 0 \
                               ${fullImageName}
 
-                            trivy image \
+                            docker run --rm \
+                              -v /var/run/docker.sock:/var/run/docker.sock \
+                              aquasec/trivy:0.49.1 image \
                               --severity HIGH,CRITICAL \
                               --format table \
                               --no-progress \
                               ${fullImageName}
                         """
-                    }
-                }
-
-                container('docker') {
-                    script {
-                        def fullImageName = "${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}:${ENV_NAME}"
 
                         docker.withRegistry(
                             "https://${HARBOR_REGISTRY}",
@@ -277,7 +273,7 @@ spec:
         //                 file(credentialsId: "${GCP_CRED_ID}", variable: 'GCP_KEY_FILE')
         //             ]) {
         //                 sh """
-        //                     gcloud auth activate-service-account --key-file="$GCP_KEY_FILE"
+        //                     gcloud auth activate-service-account --key-file="\$GCP_KEY_FILE"
 
         //                     gcloud container clusters get-credentials ${GKE_CLUSTER} \
         //                       --zone ${GKE_ZONE} \
@@ -306,15 +302,16 @@ spec:
 
         // stage('DAST - OWASP ZAP Baseline Scan') {
         //     steps {
-        //         container('zap') {
+        //         container('docker') { // รันผ่าน Docker DinD แทน
         //             sh """
-        //                 zap-baseline.py \
+        //                 docker run --rm \
+        //                   -v "\$(pwd):/zap/wrk":rw \
+        //                   -u 0 \
+        //                   ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
         //                   -t ${ZAP_TARGET_URL} \
         //                   -r zap-report.html \
         //                   -I \
         //                   -d
-
-        //                 cp /zap/wrk/zap-report.html .
         //             """
         //         }
         //     }
